@@ -5,16 +5,21 @@
 //   HOLD     -> place_hold(invoice_id, <reason code>, <reason>)   e.g. H1_BANK_MISMATCH
 //   ESCALATE -> place_hold(invoice_id, MANUAL, "checkers disagree - a person decides: ...")
 //
-// The server runs on a fresh copy of the data (payments-mcp-server/import_csv.py -> data/payments,
-// gitignored). Run on its own against an existing decision log:
+// The server keeps ONE persistent database (data/payments, gitignored): the payments system's memory.
+// Each run only ADDS invoices it hasn't seen; a known invoice keeps its status, so a rerun or a second
+// click finds it already scheduled / on hold and the server REFUSES it - nothing is ever paid twice.
+// Run on its own against an existing decision log:
 //   node src/act.ts output/decision_log_november_sample.json [invoices.csv]
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ROOT } from "./openrouter.ts";
 import { readRows, writeOutputs, type LogEntry, type Row } from "./data.ts";
+
+/** Server refusals that mean "an earlier run already handled this invoice". */
+export const ALREADY = ["STATUS_NOT_ALLOWED", "DUPLICATE_HOLD", "ALREADY_FINAL", "ALREADY_RELEASED"];
 
 const routing = (s?: string) => (s && /^\d{1,9}$/.test(s) ? s.padStart(9, "0") : s ?? "");
 
@@ -41,10 +46,11 @@ export async function act(entries: LogEntry[], invoicesCsv: string = process.env
   const invoices = new Map(readRows(invoicesCsv).map((r) => [r.invoice_id, r]));
   const vendors = new Map(readRows(vendorsCsv).map((r) => [r.vendor_id, r]));
 
-  // fresh server data for this run
+  // persistent server data: add only new invoices, never reset a known one
   const data = join(ROOT, "data", "payments");
-  rmSync(data, { recursive: true, force: true }); mkdirSync(data, { recursive: true });
-  execFileSync(py, [join(dir, "import_csv.py"), vendorsCsv, invoicesCsv, data], { stdio: "pipe" });
+  mkdirSync(data, { recursive: true });
+  const imported = execFileSync(py, [join(dir, "import_csv.py"), vendorsCsv, invoicesCsv, data], { encoding: "utf8" });
+  for (const line of imported.split("\n").filter((l) => /^invoices:|^WARNING/.test(l))) console.log(`act:    ${line.replace(/: .*local_invoices\.db: /, ": ")}`);
 
   const transport = new StdioClientTransport({
     command: py, args: [join(dir, "server.py")], stderr: "ignore",
@@ -76,7 +82,9 @@ export async function act(entries: LogEntry[], invoicesCsv: string = process.env
   await client.close();
   const n = (o: string) => out.filter((x) => x.tool_outcome === o).length;
   console.log(`act:    ${out.length} tool calls - DONE ${n("DONE")}, HELD ${n("HELD")}, REFUSED ${n("REFUSED")}`);
-  const blocked = out.filter((x) => x.decision === "PAY" && x.tool_outcome !== "DONE");
+  const again = out.filter((x) => ALREADY.includes(x.reason_code)).length;
+  if (again) console.log(`act:    ${again} invoice(s) were already handled in an earlier run - the server refused to act twice`);
+  const blocked = out.filter((x) => x.decision === "PAY" && x.tool_outcome !== "DONE" && !ALREADY.includes(x.reason_code));
   for (const b of blocked) console.log(`act:    ${b.invoice_id} bot chose PAY but the server ${b.tool_outcome}: ${b.reason_code}`);
   return out;
 }

@@ -110,6 +110,14 @@ clear failures are held, and anything else goes to a person.
 
 ![December: Sodexo's new bank account held](docs/new-bank-account-hold.jpg)
 
+## Never paid twice
+
+The payments server keeps **one persistent database** (`data/payments`, gitignored): the payments
+system's memory. Each run only **adds** invoices it hasn't seen. An invoice it already knows keeps its
+status, so a rerun or a second click finds it `scheduled` or `on_hold` and the server **refuses** it
+(`STATUS_NOT_ALLOWED`, `DUPLICATE_HOLD`). Those rows show as **ALREADY HANDLED** on the dashboard.
+Checked live: running both batches a second time scheduled 0 payments and the server refused all 40 repeats.
+
 ## Run it
 
 You need Node 22.18 or later (it runs `.ts` files directly), a free OpenRouter key, and a local
