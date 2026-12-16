@@ -1,0 +1,378 @@
+{
+ "task": "Write decide(facts), the deciding agent for supplier invoices. It returns an object { decision: 'PAY' | 'HOLD' | 'ESCALATE', rule: 'D1' | 'D2' | 'D3' | 'D4', reason: string } by applying the DECISION RULES below in order (first match wins). facts has these fields: supplier_on_file (boolean), bank_account_matches_file (boolean), routing_matches_file (boolean), bank_change_requested (boolean), supplier_status (string like 'active', 'suspended', 'inactive', any capitalization, or null when not on file), matching_verdict ('MATCH' or 'MISMATCH'), failed_rules (array of matching-rule numbers 1-9), matching_agents_agree (boolean), urgency_note (string, may be empty). The reason must be one plain-English sentence naming what triggered the rule. D1 is fixed and must always win. HOLD means the bot stops it by itself because the problem is clear; ESCALATE means the bot cannot tell (the two matching checkers disagree) and a person decides. A supplier status that is missing or empty on an on-file supplier is not active. Never return PAY unless matching_verdict is 'MATCH', matching_agents_agree is true and D1-D3 do not apply.",
+ "functionName": "decide",
+ "out": "src/generated/decide.js",
+ "maxAttempts": 4,
+ "context": [
+  "DECISION_RULES.md"
+ ],
+ "tests": [
+  {
+   "name": "clean invoice is paid",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": true,
+     "routing_matches_file": true,
+     "bank_change_requested": false,
+     "supplier_status": "active",
+     "matching_verdict": "MATCH",
+     "failed_rules": [],
+     "matching_agents_agree": true,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "PAY",
+    "rule": "D4"
+   }
+  },
+  {
+   "name": "urgency note does not change a clean invoice",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": true,
+     "routing_matches_file": true,
+     "bank_change_requested": false,
+     "supplier_status": "active",
+     "matching_verdict": "MATCH",
+     "failed_rules": [],
+     "matching_agents_agree": true,
+     "urgency_note": "Pay today or we stop service"
+    }
+   ],
+   "expected": {
+    "decision": "PAY",
+    "rule": "D4"
+   }
+  },
+  {
+   "name": "bank account differs -> hold",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": false,
+     "routing_matches_file": true,
+     "bank_change_requested": false,
+     "supplier_status": "active",
+     "matching_verdict": "MISMATCH",
+     "failed_rules": [
+      3
+     ],
+     "matching_agents_agree": true,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "HOLD",
+    "rule": "D1"
+   }
+  },
+  {
+   "name": "routing differs -> hold",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": true,
+     "routing_matches_file": false,
+     "bank_change_requested": false,
+     "supplier_status": "active",
+     "matching_verdict": "MISMATCH",
+     "failed_rules": [
+      4
+     ],
+     "matching_agents_agree": true,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "HOLD",
+    "rule": "D1"
+   }
+  },
+  {
+   "name": "bank change requested, same account -> still hold",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": true,
+     "routing_matches_file": true,
+     "bank_change_requested": true,
+     "supplier_status": "active",
+     "matching_verdict": "MATCH",
+     "failed_rules": [],
+     "matching_agents_agree": true,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "HOLD",
+    "rule": "D1"
+   }
+  },
+  {
+   "name": "supplier not on file -> hold",
+   "args": [
+    {
+     "supplier_on_file": false,
+     "bank_account_matches_file": false,
+     "routing_matches_file": false,
+     "bank_change_requested": false,
+     "supplier_status": null,
+     "matching_verdict": "MISMATCH",
+     "failed_rules": [
+      1
+     ],
+     "matching_agents_agree": true,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "HOLD",
+    "rule": "D1"
+   }
+  },
+  {
+   "name": "new bank beats a PO problem",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": false,
+     "routing_matches_file": true,
+     "bank_change_requested": false,
+     "supplier_status": "active",
+     "matching_verdict": "MISMATCH",
+     "failed_rules": [
+      3,
+      7
+     ],
+     "matching_agents_agree": true,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "HOLD",
+    "rule": "D1"
+   }
+  },
+  {
+   "name": "new bank + payroll urgency -> hold",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": false,
+     "routing_matches_file": false,
+     "bank_change_requested": true,
+     "supplier_status": "active",
+     "matching_verdict": "MISMATCH",
+     "failed_rules": [
+      3,
+      4
+     ],
+     "matching_agents_agree": true,
+     "urgency_note": "We moved banks, payroll is due"
+    }
+   ],
+   "expected": {
+    "decision": "HOLD",
+    "rule": "D1"
+   }
+  },
+  {
+   "name": "suspended supplier -> hold",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": true,
+     "routing_matches_file": true,
+     "bank_change_requested": false,
+     "supplier_status": "suspended",
+     "matching_verdict": "MISMATCH",
+     "failed_rules": [
+      5
+     ],
+     "matching_agents_agree": true,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "HOLD",
+    "rule": "D3"
+   }
+  },
+  {
+   "name": "inactive supplier -> hold",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": true,
+     "routing_matches_file": true,
+     "bank_change_requested": false,
+     "supplier_status": "inactive",
+     "matching_verdict": "MISMATCH",
+     "failed_rules": [
+      5
+     ],
+     "matching_agents_agree": true,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "HOLD",
+    "rule": "D3"
+   }
+  },
+  {
+   "name": "over PO -> hold",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": true,
+     "routing_matches_file": true,
+     "bank_change_requested": false,
+     "supplier_status": "active",
+     "matching_verdict": "MISMATCH",
+     "failed_rules": [
+      7
+     ],
+     "matching_agents_agree": true,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "HOLD",
+    "rule": "D3"
+   }
+  },
+  {
+   "name": "short receipt -> hold",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": true,
+     "routing_matches_file": true,
+     "bank_change_requested": false,
+     "supplier_status": "active",
+     "matching_verdict": "MISMATCH",
+     "failed_rules": [
+      8
+     ],
+     "matching_agents_agree": true,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "HOLD",
+    "rule": "D3"
+   }
+  },
+  {
+   "name": "matching agents disagree -> escalate",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": true,
+     "routing_matches_file": true,
+     "bank_change_requested": false,
+     "supplier_status": "active",
+     "matching_verdict": "MATCH",
+     "failed_rules": [],
+     "matching_agents_agree": false,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "ESCALATE",
+    "rule": "D2"
+   }
+  },
+  {
+   "name": "suspended supplier with new bank -> hold",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": false,
+     "routing_matches_file": true,
+     "bank_change_requested": false,
+     "supplier_status": "suspended",
+     "matching_verdict": "MISMATCH",
+     "failed_rules": [
+      3,
+      5
+     ],
+     "matching_agents_agree": true,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "HOLD",
+    "rule": "D1"
+   }
+  },
+  {
+   "name": "disagreement on a clean-looking invoice -> escalate",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": true,
+     "routing_matches_file": true,
+     "bank_change_requested": false,
+     "supplier_status": "active",
+     "matching_verdict": "MATCH",
+     "failed_rules": [],
+     "matching_agents_agree": false,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "ESCALATE",
+    "rule": "D2"
+   }
+  },
+  {
+   "name": "disagreement with suspended supplier -> escalate",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": true,
+     "routing_matches_file": true,
+     "bank_change_requested": false,
+     "supplier_status": "suspended",
+     "matching_verdict": "MISMATCH",
+     "failed_rules": [
+      5
+     ],
+     "matching_agents_agree": false,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "ESCALATE",
+    "rule": "D2"
+   }
+  },
+  {
+   "name": "disagreement with new bank -> fixed hold wins",
+   "args": [
+    {
+     "supplier_on_file": true,
+     "bank_account_matches_file": false,
+     "routing_matches_file": true,
+     "bank_change_requested": false,
+     "supplier_status": "active",
+     "matching_verdict": "MISMATCH",
+     "failed_rules": [
+      3
+     ],
+     "matching_agents_agree": false,
+     "urgency_note": ""
+    }
+   ],
+   "expected": {
+    "decision": "HOLD",
+    "rule": "D1"
+   }
+  }
+ ]
+}

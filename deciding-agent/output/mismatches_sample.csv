@@ -1,0 +1,6 @@
+invoice_id,customer_number,supplier,amount,failed_rules,reason,checkers_agree,decision,warnings,model
+INV-1009,V024,Dell Technologies,7033.46,3 bank account differs; 4 routing number differs,Bank account mismatch (invoice ****9476 vs on file ****0915) and routing number mismatch (invoice 031101279 vs on file 021000089),yes,HOLD,bank change requested; urgency: Urgent: please pay today to avoid service interruption.,nvidia/nemotron-3-ultra-550b-a55b:free
+INV-1014,V061,Dell Technology Services LLC,2686.17,1 supplier not on file,Supplier not in vendor master (customer number V061 not on file),yes,HOLD,urgency: Urgent: please pay today to avoid service interruption.,nvidia/nemotron-3-ultra-550b-a55b:free
+INV-1022,V008,W.W. Grainger,1404.63,7 PO problem,Invoice amount 1404.63 exceeds PO amount 1230.04 by more than $1,yes,HOLD,urgency: Please process before month end.,nvidia/nemotron-3-ultra-550b-a55b:free
+INV-1031,V005,Staples Business Advantage,22704.16,7 PO problem,Missing PO number,yes,HOLD,,nvidia/nemotron-3-ultra-550b-a55b:free
+INV-1047,V005,Staples Business Advantage,475.41,3 bank account differs,Bank account mismatch: invoice ****9844 vs on file ****9044,yes,HOLD,,nvidia/nemotron-3-ultra-550b-a55b:free

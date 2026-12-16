@@ -1,0 +1,14 @@
+{
+  "task": "Make a function that checks if a word is a palindrome (reads the same forwards and backwards). Ignore capital letters. Return true or false.",
+  "functionName": "isPalindrome",
+  "out": "examples/isPalindrome.js",
+  "maxAttempts": 4,
+  "tests": [
+    { "name": "racecar", "args": ["racecar"], "expected": true },
+    { "name": "handle caps", "args": ["RaceCar"], "expected": true },
+    { "name": "not a palindrome", "args": ["hello"], "expected": false },
+    { "name": "single letter", "args": ["a"], "expected": true },
+    { "name": "even length", "args": ["Abba"], "expected": true },
+    { "name": "almost", "args": ["racecars"], "expected": false }
+  ]
+}

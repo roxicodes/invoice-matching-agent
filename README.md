@@ -70,3 +70,11 @@ python agent.py --ids INV-1009 INV-1047
 
 `.env`, the source CSV and JSON files, and spreadsheets are gitignored. The key and the raw bank
 data never enter the repo.
+
+## Next step: the deciding agent
+
+[`deciding-agent/`](deciding-agent/) takes this mismatch list and decides every invoice: **PAY**,
+**HOLD** (a clear problem: the bot stops it) or **ESCALATE** (the checkers disagree: a person
+decides). It always holds a new bank account. It's built with TypeScript LangGraph,
+and its `decide()` function was written by a planner → coder → reviewer graph. See its
+[README](deciding-agent/README.md) and the [dashboard](deciding-agent/dashboard/index.html).

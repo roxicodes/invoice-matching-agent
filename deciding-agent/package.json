@@ -1,0 +1,21 @@
+{
+  "name": "deciding-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Invoice deciding bot: a LangGraph planner/coder/reviewer graph writes the decide() function, and a LangGraph invoice flow decides PAY / HOLD / ESCALATE for every invoice.",
+  "scripts": {
+    "devgraph": "node src/devgraph.ts",
+    "decide": "node src/invoiceFlow.ts",
+    "test": "node tests/decide.test.ts"
+  },
+  "dependencies": {
+    "@langchain/core": "^1.5.5",
+    "@langchain/langgraph": "^1.8.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}

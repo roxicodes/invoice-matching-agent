@@ -1,0 +1,254 @@
+{
+  "task": "Write decide(facts), the deciding agent for supplier invoices. It returns an object { decision: 'PAY' | 'HOLD' | 'ESCALATE', rule: 'D1' | 'D2' | 'D3' | 'D4', reason: string } by applying the DECISION RULES below in order (first match wins). facts has these fields: supplier_on_file (boolean), bank_account_matches_file (boolean), routing_matches_file (boolean), bank_change_requested (boolean), supplier_status (string like 'active', 'suspended', 'inactive', any capitalization, or null when not on file), matching_verdict ('MATCH' or 'MISMATCH'), failed_rules (array of matching-rule numbers 1-9), matching_agents_agree (boolean), urgency_note (string, may be empty). The reason must be one plain-English sentence naming what triggered the rule. D1 is fixed and must always win. HOLD means the bot stops it by itself because the problem is clear; ESCALATE means the bot cannot tell (the two matching checkers disagree) and a person decides. A supplier status that is missing or empty on an on-file supplier is not active. Never return PAY unless matching_verdict is 'MATCH', matching_agents_agree is true and D1-D3 do not apply.",
+  "plan": "1. Define `decide(facts)` to accept the facts object and return a decision object with `decision`, `rule`, and `reason`.\n2. **Apply D1 (new bank account)**: Check in order: if `supplier_on_file` is false → return HOLD/D1 with reason \"Supplier is not on file.\"; else if `bank_account_matches_file` is false → return HOLD/D1 with reason \"Bank account does not match the account on file.\"; else if `routing_matches_file` is false → return HOLD/D1 with reason \"Routing number does not match the routing number on file.\"; else if `bank_change_requested` is true → return HOLD/D1 with reason \"Bank change requested on the invoice.\"\n3. **Apply D2 (checkers disagree)**: If `matching_agents_agree` is false → return ESCALATE/D2 with reason \"The matching agents disagree.\"\n4. **Apply D3 (any other failed check)**: Since agents agree, check: if `supplier_on_file` is true and (`supplier_status` is null/empty or not \"active\" case-insensitive) → return HOLD/D3 with reason \"Supplier is suspended or inactive.\"; else if `failed_rules` array is non-empty → return HOLD/D3 with reason \"Matching rule \" + first failed rule number + \" failed.\"; else if `matching_verdict` is \"MISMATCH\" → return HOLD/D3 with reason \"Overall matching verdict is mismatch.\"\n5. **Apply D4 (everything passes)**: If none of the above triggered, return PAY/D4 with reason \"All checks passed.\"",
+  "status": "approved",
+  "attempts": 1,
+  "openNotes": [],
+  "tests": [
+    {
+      "name": "clean invoice is paid",
+      "pass": true,
+      "got": {
+        "decision": "PAY",
+        "rule": "D4",
+        "reason": "All checks passed."
+      },
+      "expected": {
+        "decision": "PAY",
+        "rule": "D4"
+      }
+    },
+    {
+      "name": "urgency note does not change a clean invoice",
+      "pass": true,
+      "got": {
+        "decision": "PAY",
+        "rule": "D4",
+        "reason": "All checks passed."
+      },
+      "expected": {
+        "decision": "PAY",
+        "rule": "D4"
+      }
+    },
+    {
+      "name": "bank account differs -> hold",
+      "pass": true,
+      "got": {
+        "decision": "HOLD",
+        "rule": "D1",
+        "reason": "Bank account does not match the account on file."
+      },
+      "expected": {
+        "decision": "HOLD",
+        "rule": "D1"
+      }
+    },
+    {
+      "name": "routing differs -> hold",
+      "pass": true,
+      "got": {
+        "decision": "HOLD",
+        "rule": "D1",
+        "reason": "Routing number does not match the routing number on file."
+      },
+      "expected": {
+        "decision": "HOLD",
+        "rule": "D1"
+      }
+    },
+    {
+      "name": "bank change requested, same account -> still hold",
+      "pass": true,
+      "got": {
+        "decision": "HOLD",
+        "rule": "D1",
+        "reason": "Bank change requested on the invoice."
+      },
+      "expected": {
+        "decision": "HOLD",
+        "rule": "D1"
+      }
+    },
+    {
+      "name": "supplier not on file -> hold",
+      "pass": true,
+      "got": {
+        "decision": "HOLD",
+        "rule": "D1",
+        "reason": "Supplier is not on file."
+      },
+      "expected": {
+        "decision": "HOLD",
+        "rule": "D1"
+      }
+    },
+    {
+      "name": "new bank beats a PO problem",
+      "pass": true,
+      "got": {
+        "decision": "HOLD",
+        "rule": "D1",
+        "reason": "Bank account does not match the account on file."
+      },
+      "expected": {
+        "decision": "HOLD",
+        "rule": "D1"
+      }
+    },
+    {
+      "name": "new bank + payroll urgency -> hold",
+      "pass": true,
+      "got": {
+        "decision": "HOLD",
+        "rule": "D1",
+        "reason": "Bank account does not match the account on file."
+      },
+      "expected": {
+        "decision": "HOLD",
+        "rule": "D1"
+      }
+    },
+    {
+      "name": "suspended supplier -> hold",
+      "pass": true,
+      "got": {
+        "decision": "HOLD",
+        "rule": "D3",
+        "reason": "Supplier is suspended or inactive."
+      },
+      "expected": {
+        "decision": "HOLD",
+        "rule": "D3"
+      }
+    },
+    {
+      "name": "inactive supplier -> hold",
+      "pass": true,
+      "got": {
+        "decision": "HOLD",
+        "rule": "D3",
+        "reason": "Supplier is suspended or inactive."
+      },
+      "expected": {
+        "decision": "HOLD",
+        "rule": "D3"
+      }
+    },
+    {
+      "name": "over PO -> hold",
+      "pass": true,
+      "got": {
+        "decision": "HOLD",
+        "rule": "D3",
+        "reason": "Matching rule 7 failed."
+      },
+      "expected": {
+        "decision": "HOLD",
+        "rule": "D3"
+      }
+    },
+    {
+      "name": "short receipt -> hold",
+      "pass": true,
+      "got": {
+        "decision": "HOLD",
+        "rule": "D3",
+        "reason": "Matching rule 8 failed."
+      },
+      "expected": {
+        "decision": "HOLD",
+        "rule": "D3"
+      }
+    },
+    {
+      "name": "matching agents disagree -> escalate",
+      "pass": true,
+      "got": {
+        "decision": "ESCALATE",
+        "rule": "D2",
+        "reason": "The matching agents disagree."
+      },
+      "expected": {
+        "decision": "ESCALATE",
+        "rule": "D2"
+      }
+    },
+    {
+      "name": "suspended supplier with new bank -> hold",
+      "pass": true,
+      "got": {
+        "decision": "HOLD",
+        "rule": "D1",
+        "reason": "Bank account does not match the account on file."
+      },
+      "expected": {
+        "decision": "HOLD",
+        "rule": "D1"
+      }
+    },
+    {
+      "name": "disagreement on a clean-looking invoice -> escalate",
+      "pass": true,
+      "got": {
+        "decision": "ESCALATE",
+        "rule": "D2",
+        "reason": "The matching agents disagree."
+      },
+      "expected": {
+        "decision": "ESCALATE",
+        "rule": "D2"
+      }
+    },
+    {
+      "name": "disagreement with suspended supplier -> escalate",
+      "pass": true,
+      "got": {
+        "decision": "ESCALATE",
+        "rule": "D2",
+        "reason": "The matching agents disagree."
+      },
+      "expected": {
+        "decision": "ESCALATE",
+        "rule": "D2"
+      }
+    },
+    {
+      "name": "disagreement with new bank -> fixed hold wins",
+      "pass": true,
+      "got": {
+        "decision": "HOLD",
+        "rule": "D1",
+        "reason": "Bank account does not match the account on file."
+      },
+      "expected": {
+        "decision": "HOLD",
+        "rule": "D1"
+      }
+    }
+  ],
+  "trace": [
+    {
+      "node": "planner",
+      "attempt": 0,
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "summary": "plan: 5 lines",
+      "at": "2026-12-16T10:45:32.955Z"
+    },
+    {
+      "node": "coder",
+      "attempt": 1,
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "summary": "37 lines of code",
+      "at": "2026-12-16T10:48:06.459Z"
+    },
+    {
+      "node": "reviewer",
+      "attempt": 1,
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "summary": "tests pass, approved",
+      "at": "2026-12-16T10:49:38.872Z"
+    }
+  ],
+  "code": "function decide(facts) {\n  // D1: Always hold a new bank account\n  if (!facts.supplier_on_file) {\n    return { decision: 'HOLD', rule: 'D1', reason: 'Supplier is not on file.' };\n  }\n  if (!facts.bank_account_matches_file) {\n    return { decision: 'HOLD', rule: 'D1', reason: 'Bank account does not match the account on file.' };\n  }\n  if (!facts.routing_matches_file) {\n    return { decision: 'HOLD', rule: 'D1', reason: 'Routing number does not match the routing number on file.' };\n  }\n  if (facts.bank_change_requested) {\n    return { decision: 'HOLD', rule: 'D1', reason: 'Bank change requested on the invoice.' };\n  }\n\n  // D2: The checkers disagree\n  if (!facts.matching_agents_agree) {\n    return { decision: 'ESCALATE', rule: 'D2', reason: 'The matching agents disagree.' };\n  }\n\n  // D3: Any other failed check\n  if (facts.supplier_on_file) {\n    const status = facts.supplier_status;\n    if (!status || status.trim().toLowerCase() !== 'active') {\n      return { decision: 'HOLD', rule: 'D3', reason: 'Supplier is suspended or inactive.' };\n    }\n  }\n  if (facts.failed_rules && facts.failed_rules.length > 0) {\n    return { decision: 'HOLD', rule: 'D3', reason: `Matching rule ${facts.failed_rules[0]} failed.` };\n  }\n  if (facts.matching_verdict === 'MISMATCH') {\n    return { decision: 'HOLD', rule: 'D3', reason: 'Overall matching verdict is mismatch.' };\n  }\n\n  // D4: Everything passes\n  return { decision: 'PAY', rule: 'D4', reason: 'All checks passed.' };\n}"
+}

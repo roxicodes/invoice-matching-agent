@@ -1,0 +1,69 @@
+{
+  "task": "Make a function that checks if a word is a palindrome (reads the same forwards and backwards). Ignore capital letters. Return true or false.",
+  "plan": "1. Define a function named `isPalindrome` that takes a single string parameter.\n2. Convert the input string to a consistent case (e.g., all lowercase) to ignore capitalization.\n3. Create a reversed version of the normalized string.\n4. Compare the normalized string with its reversed version.\n5. Return `true` if they are identical, otherwise return `false`.",
+  "status": "approved",
+  "attempts": 1,
+  "openNotes": [],
+  "tests": [
+    {
+      "name": "racecar",
+      "pass": true,
+      "got": true,
+      "expected": true
+    },
+    {
+      "name": "handle caps",
+      "pass": true,
+      "got": true,
+      "expected": true
+    },
+    {
+      "name": "not a palindrome",
+      "pass": true,
+      "got": false,
+      "expected": false
+    },
+    {
+      "name": "single letter",
+      "pass": true,
+      "got": true,
+      "expected": true
+    },
+    {
+      "name": "even length",
+      "pass": true,
+      "got": true,
+      "expected": true
+    },
+    {
+      "name": "almost",
+      "pass": true,
+      "got": false,
+      "expected": false
+    }
+  ],
+  "trace": [
+    {
+      "node": "planner",
+      "attempt": 0,
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "summary": "plan: 5 lines",
+      "at": "2026-12-16T10:30:34.475Z"
+    },
+    {
+      "node": "coder",
+      "attempt": 1,
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "summary": "5 lines of code",
+      "at": "2026-12-16T10:31:16.978Z"
+    },
+    {
+      "node": "reviewer",
+      "attempt": 1,
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "summary": "tests pass, approved",
+      "at": "2026-12-16T10:31:49.341Z"
+    }
+  ],
+  "code": "function isPalindrome(str) {\n  const normalized = str.toLowerCase();\n  const reversed = normalized.split('').reverse().join('');\n  return normalized === reversed;\n}"
+}

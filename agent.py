@@ -70,6 +70,11 @@ def last4(s: str) -> str:
     return ("****" + s[-4:]) if s else ""
 
 
+def routing(s: str) -> str:
+    """ABA routing numbers are always 9 digits; spreadsheets drop the leading zero (021000089 -> 21000089)."""
+    return s.zfill(9) if s and s.isdigit() and len(s) <= 9 else s
+
+
 # ---------------------------------------------------------------- pairing
 def make_pair(inv: dict, vendors: dict[str, dict]) -> dict:
     """What the model sees for one invoice/supplier pair. No full bank account numbers."""
@@ -89,8 +94,8 @@ def make_pair(inv: dict, vendors: dict[str, dict]) -> dict:
             "on_file_digit_count": len(v["bank_account_on_file"]) if v else None,
             "identical": bool(v) and inv["remit_bank_account"] == v["bank_account_on_file"],
         },
-        "routing_number_on_invoice": inv["remit_routing_number"],
-        "routing_number_on_file": v["routing_number_on_file"] if v else None,
+        "routing_number_on_invoice": routing(inv["remit_routing_number"]),
+        "routing_number_on_file": routing(v["routing_number_on_file"]) if v else None,
         "quantity": qty, "unit_price": price, "invoice_amount": amt,
         "quantity_x_unit_price": round(qty * price, 2) if qty is not None and price is not None else None,
         "po_number": inv["po_number"] or None, "po_amount": num(inv["po_amount"]), "po_status": inv["po_status"] or None,
