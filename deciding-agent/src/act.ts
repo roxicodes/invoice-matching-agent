@@ -7,7 +7,7 @@
 //
 // The server runs on a fresh copy of the data (payments-mcp-server/import_csv.py -> data/payments,
 // gitignored). Run on its own against an existing decision log:
-//   node src/act.ts output/decision_log_sample.json
+//   node src/act.ts output/decision_log_november_sample.json [invoices.csv]
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { execFileSync } from "node:child_process";
@@ -34,9 +34,9 @@ export function holdCode(inv: Row, v?: Row): string {
   return "MANUAL"; // e.g. a name difference: the server has no code for it
 }
 
-export async function act(entries: LogEntry[]): Promise<LogEntry[]> {
+export async function act(entries: LogEntry[], invoicesCsv: string = process.env.INVOICES_CSV!): Promise<LogEntry[]> {
   const dir = process.env.PAYMENTS_SERVER_DIR, py = process.env.PAYMENTS_PYTHON;
-  const vendorsCsv = process.env.VENDORS_CSV!, invoicesCsv = process.env.INVOICES_CSV!;
+  const vendorsCsv = process.env.VENDORS_CSV!;
   if (!dir || !py || !invoicesCsv) throw new Error("Set PAYMENTS_SERVER_DIR, PAYMENTS_PYTHON and INVOICES_CSV in .env (see .env.example)");
   const invoices = new Map(readRows(invoicesCsv).map((r) => [r.invoice_id, r]));
   const vendors = new Map(readRows(vendorsCsv).map((r) => [r.vendor_id, r]));
@@ -62,7 +62,7 @@ export async function act(entries: LogEntry[]): Promise<LogEntry[]> {
     let name: string, args: Record<string, string>, code = "";
     if (e.decision === "PAY") { name = "schedule_payment"; args = { invoice_id: e.invoice_id }; }
     else if (e.decision === "HOLD") { code = holdCode(inv, v); name = "place_hold"; args = { invoice_id: e.invoice_id, reason_code: code, note: `${e.rule}: ${e.reason}`.slice(0, 500) }; }
-    else { code = "MANUAL"; name = "place_hold"; args = { invoice_id: e.invoice_id, reason_code: code, note: `D2: checkers disagree - a person decides. ${e.matching_reason}`.slice(0, 500) }; }
+    else { code = "MANUAL"; name = "place_hold"; args = { invoice_id: e.invoice_id, reason_code: code, note: `D2: ${e.matched_by.startsWith("model unavailable") ? "second checker unavailable" : "checkers disagree"} - a person decides. ${e.matching_reason}`.slice(0, 500) }; }
     const res: any = await client.callTool({ name, arguments: args });
     const text: string = res.content?.[0]?.text ?? "";
     const outcome = res.isError ? (text.includes("REFUSED") ? "REFUSED" : "INVALID_INPUT") : text.split(":")[0].trim();
@@ -84,6 +84,6 @@ export async function act(entries: LogEntry[]): Promise<LogEntry[]> {
 if (process.argv[1] && resolve(process.argv[1]).endsWith("act.ts")) {
   const file = resolve(process.argv[2] ?? join(ROOT, "output", "decision_log_sample.json"));
   const entries: LogEntry[] = JSON.parse(readFileSync(file, "utf8"));
-  const acted = await act(entries);
-  writeOutputs(acted, file.includes("sample") ? "sample" : "all");
+  const acted = await act(entries, process.argv[3] ?? process.env.INVOICES_CSV!);
+  writeOutputs(acted, file.includes("sample") ? "sample" : "all", entries[0]?.batch ?? "November");
 }

@@ -1,5 +1,6 @@
 [
   {
+    "batch": "November",
     "invoice_id": "INV-1001",
     "customer_number": "V038",
     "supplier": "Sodexo",
@@ -26,6 +27,7 @@
     "tool_message": "DONE: schedule_payment on INV-1001 (received -> scheduled) Reason: CHECKS_CLEAR - scheduled to the vendor's account on file (BA-V038-01) for 2026-12-26 = invoice date + 30 days terms. Money moves only when Treasury releases the bank file."
   },
   {
+    "batch": "November",
     "invoice_id": "INV-1002",
     "customer_number": "V011",
     "supplier": "Uline",
@@ -52,6 +54,7 @@
     "tool_message": "DONE: schedule_payment on INV-1002 (received -> scheduled) Reason: CHECKS_CLEAR - scheduled to the vendor's account on file (BA-V011-01) for 2026-12-16 = invoice date + 30 days terms. Money moves only when Treasury releases the bank file."
   },
   {
+    "batch": "November",
     "invoice_id": "INV-1003",
     "customer_number": "V041",
     "supplier": "Herman Miller",
@@ -78,6 +81,7 @@
     "tool_message": "DONE: schedule_payment on INV-1003 (received -> scheduled) Reason: CHECKS_CLEAR - scheduled to the vendor's account on file (BA-V041-01) for 2027-01-07 = invoice date + 45 days terms. Money moves only when Treasury releases the bank file."
   },
   {
+    "batch": "November",
     "invoice_id": "INV-1004",
     "customer_number": "V011",
     "supplier": "Uline",
@@ -104,6 +108,7 @@
     "tool_message": "DONE: schedule_payment on INV-1004 (received -> scheduled) Reason: CHECKS_CLEAR - scheduled to the vendor's account on file (BA-V011-01) for 2026-12-27 = invoice date + 30 days terms. Money moves only when Treasury releases the bank file."
   },
   {
+    "batch": "November",
     "invoice_id": "INV-1005",
     "customer_number": "V033",
     "supplier": "Aramark",
@@ -130,6 +135,7 @@
     "tool_message": "DONE: schedule_payment on INV-1005 (received -> scheduled) Reason: CHECKS_CLEAR - scheduled to the vendor's account on file (BA-V033-01) for 2026-12-24 = invoice date + 30 days terms. Money moves only when Treasury releases the bank file."
   },
   {
+    "batch": "November",
     "invoice_id": "INV-1009",
     "customer_number": "V024",
     "supplier": "Dell Technologies",
@@ -159,6 +165,7 @@
     "tool_message": "HELD: place_hold on INV-1009 (received -> on_hold) Reason: H1_BANK_MISMATCH - D1: Bank account does not match the account on file."
   },
   {
+    "batch": "November",
     "invoice_id": "INV-1014",
     "customer_number": "V061",
     "supplier": "Dell Technology Services LLC",
@@ -187,6 +194,7 @@
     "tool_message": "HELD: place_hold on INV-1014 (received -> on_hold) Reason: R1_VENDOR_UNKNOWN - D1: Supplier is not on file. Supplier is not in the vendor master: DO NOT PAY."
   },
   {
+    "batch": "November",
     "invoice_id": "INV-1022",
     "customer_number": "V008",
     "supplier": "W.W. Grainger",
@@ -215,6 +223,7 @@
     "tool_message": "HELD: place_hold on INV-1022 (received -> on_hold) Reason: H5_OVER_PO - D3: Matching rule 7 failed."
   },
   {
+    "batch": "November",
     "invoice_id": "INV-1031",
     "customer_number": "V005",
     "supplier": "Staples Business Advantage",
@@ -241,6 +250,7 @@
     "tool_message": "HELD: place_hold on INV-1031 (received -> on_hold) Reason: H3_NO_PO - D3: Matching rule 7 failed."
   },
   {
+    "batch": "November",
     "invoice_id": "INV-1047",
     "customer_number": "V005",
     "supplier": "Staples Business Advantage",

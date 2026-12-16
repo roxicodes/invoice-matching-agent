@@ -4,13 +4,9 @@ import type { LogEntry } from "./data.ts";
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const money = (n: number) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function renderDashboard(log: LogEntry[], traces: any[], mode: string, overrides: number): string {
-  const sum = (d: string) => log.filter((r) => r.decision === d);
-  const card = (d: string, cls: string, label: string) => {
-    const rows = sum(d);
-    return `<div class="card ${cls}"><div class="k">${label}</div><div class="v">${rows.length}</div><div class="s">${money(rows.reduce((a, r) => a + r.amount, 0))}</div></div>`;
-  };
-  const newBank = log.filter((r) => r.rule === "D1").length;
+/** log: decision-log rows from one or more batches (each row carries its batch name). */
+export function renderDashboard(log: LogEntry[], traces: any[]): string {
+  const batches = [...new Set(log.map((r) => r.batch))];
   const traceHtml = traces.map((t) => `
     <div class="trace">
       <div class="th"><b>${esc(t.tests?.length ? (t.code.match(/function\s+(\w+)/)?.[1] ?? "") + "()" : "")}</b>
@@ -21,7 +17,7 @@ export function renderDashboard(log: LogEntry[], traces: any[], mode: string, ov
 
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Invoice decisions - November batch</title>
+<title>Invoice decisions</title>
 <style>
   :root{--bg:#0b0d12;--panel:#12151c;--line:#232836;--text:#e6e8ee;--muted:#8a91a3;--pay:#3ecf8e;--hold:#f26d6d;--esc:#f5b546;--blue:#5b8cff}
   *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
@@ -49,13 +45,10 @@ export function renderDashboard(log: LogEntry[], traces: any[], mode: string, ov
   .steps{margin:0;padding-left:18px} .steps li{margin:3px 0} .node{font-weight:600} .n-planner{color:#9fb7ff} .n-coder{color:#c9a7ff} .n-reviewer{color:var(--pay)}
   @media (max-width:800px){.cards,.traces{grid-template-columns:1fr 1fr}}
 </style></head><body><main>
-<h1>Invoice decisions: November batch</h1>
-<div class="sub">${log.length} invoices ${mode === "all" ? "(full batch)" : "(10-invoice test)"} · decided ${esc(log[0]?.decided_at.slice(0, 16).replace("T", " "))} UTC · guard overrides: ${overrides}</div>
-
-<div class="cards">
-  ${card("PAY", "pay", "Pay")}${card("HOLD", "hold", "Hold")}${card("ESCALATE", "esc", "Escalate: checkers disagree")}
-  <div class="card fix"><div class="k">Fixed rule</div><div class="v" style="color:var(--hold)">${newBank}</div><div class="s">new bank accounts held, always</div></div>
-</div>
+<h1>Invoice decisions</h1>
+<div class="bar" id="batches">${["All batches", ...batches].map((b, i) => `<button data-b="${i ? esc(b) : "ALL"}"${i ? "" : ' class="on"'}>${esc(b)}</button>`).join("")}</div>
+<div class="sub" id="sub"></div>
+<div class="cards" id="cards"></div>
 
 <h2>How each invoice is decided</h2>
 <div class="flow">
@@ -69,7 +62,7 @@ export function renderDashboard(log: LogEntry[], traces: any[], mode: string, ov
 <p class="small">D1 new bank account → HOLD (fixed) · D2 the matching model and Python referee disagree → ESCALATE to a person · D3 any other failed check → HOLD · D4 all 11 checks pass → PAY. HOLD = the bot stops it by itself because the problem is clear; ESCALATE = the bot can't tell. Urgency notes never change a decision. Bank accounts show the last 4 digits only.</p>
 
 <h2>Decision log</h2>
-<div class="bar">
+<div class="bar" id="filters">
   <button data-f="ALL" class="on">All</button><button data-f="PAY">Pay</button><button data-f="HOLD">Hold</button><button data-f="ESCALATE">Escalate</button>
   <input id="q" placeholder="Search invoice, supplier, reason…">
 </div>
@@ -84,13 +77,25 @@ export function renderDashboard(log: LogEntry[], traces: any[], mode: string, ov
 <script>
 const LOG = ${JSON.stringify(log).replace(/</g, "\\u003c")};
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
-let filter = "ALL", sortKey = "invoice_id", dir = 1;
+const money = n => "$" + n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+let filter = "ALL", batch = "ALL", sortKey = "invoice_id", dir = 1;
+function drawCards(rows){
+  const card = (d, cls, label) => { const r = rows.filter(x => x.decision === d);
+    return \`<div class="card \${cls}"><div class="k">\${label}</div><div class="v">\${r.length}</div><div class="s">\${money(r.reduce((a,x) => a + x.amount, 0))}</div></div>\`; };
+  const stopped = rows.filter(r => r.decision === "PAY" && r.tool_called && r.tool_outcome !== "DONE").length;
+  document.getElementById("cards").innerHTML = card("PAY","pay","Pay") + card("HOLD","hold","Hold") + card("ESCALATE","esc","Escalate: checkers disagree")
+    + \`<div class="card fix"><div class="k">Fixed rule</div><div class="v" style="color:var(--hold)">\${rows.filter(r => r.rule === "D1").length}</div><div class="s">new bank accounts held, always</div></div>\`;
+  const when = rows.map(r => r.decided_at).sort().pop() || "";
+  document.getElementById("sub").textContent = \`\${rows.length} invoices · \${batch === "ALL" ? [...new Set(rows.map(r => r.batch))].join(" + ") : batch} · last decided \${when.slice(0,16).replace("T"," ")} UTC · guard overrides: \${rows.filter(r => r.guard !== "ok").length} · payments the server stopped: \${stopped}\`;
+}
 function draw(){
   const q = document.getElementById("q").value.toLowerCase();
-  const rows = LOG.filter(r => (filter === "ALL" || r.decision === filter) && JSON.stringify(r).toLowerCase().includes(q))
+  const inBatch = LOG.filter(r => batch === "ALL" || r.batch === batch);
+  drawCards(inBatch);
+  const rows = inBatch.filter(r => (filter === "ALL" || r.decision === filter) && JSON.stringify(r).toLowerCase().includes(q))
     .sort((a,b) => (a[sortKey] > b[sortKey] ? 1 : a[sortKey] < b[sortKey] ? -1 : 0) * dir);
   document.querySelector("#t tbody").innerHTML = rows.map(r => \`<tr>
-    <td><b>\${esc(r.invoice_id)}</b><div class="small">\${esc(r.customer_number)}</div></td>
+    <td><b>\${esc(r.invoice_id)}</b><div class="small">\${esc(r.customer_number)} · \${esc(r.batch)}</div></td>
     <td>\${esc(r.supplier)}</td>
     <td class="num">$\${r.amount.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
     <td><span class="chip \${r.decision}">\${r.decision}</span></td>
@@ -102,8 +107,10 @@ function draw(){
     <td class="small">\${esc(r.bank_on_invoice)}<br>\${esc(r.bank_on_file || "none on file")}</td></tr>\`).join("")
     || '<tr><td colspan="8" class="muted">No invoices match.</td></tr>';
 }
-document.querySelectorAll(".bar button").forEach(b => b.onclick = () => {
-  document.querySelectorAll(".bar button").forEach(x => x.classList.remove("on")); b.classList.add("on"); filter = b.dataset.f; draw(); });
+document.querySelectorAll("#filters button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#filters button").forEach(x => x.classList.remove("on")); b.classList.add("on"); filter = b.dataset.f; draw(); });
+document.querySelectorAll("#batches button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#batches button").forEach(x => x.classList.remove("on")); b.classList.add("on"); batch = b.dataset.b; draw(); });
 document.getElementById("q").oninput = draw;
 document.querySelectorAll("th[data-k]").forEach(th => th.onclick = () => { const k = th.dataset.k; dir = sortKey === k ? -dir : 1; sortKey = k; draw(); });
 draw();

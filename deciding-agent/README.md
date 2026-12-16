@@ -76,8 +76,8 @@ load ──▶ match ──▶ decide ──▶ review ──▶ act ──▶ l
   | HOLD | `place_hold` + reason code | For example `H1_BANK_MISMATCH`, `R1_VENDOR_UNKNOWN` or `H5_OVER_PO`, so every hold says why. |
   | ESCALATE | `place_hold` + `MANUAL` | With the note "checkers disagree - a person decides". |
 
-- **log:** writes [`output/decision_log.csv`](output/decision_log.csv) and `.json`, the mismatch
-  list, and the dashboard.
+- **log:** writes `output/decision_log_<batch>.csv` and `.json` plus `output/mismatches_<batch>.csv`,
+  and rebuilds [`dashboard/index.html`](dashboard/index.html), which shows every batch with a batch selector.
 
 ### What every decision-log row holds
 
@@ -92,6 +92,23 @@ load ──▶ match ──▶ decide ──▶ review ──▶ act ──▶ l
 | Who and when | `matched_by`, `decided_by`, `decided_at` |
 
 If the bot chose PAY but the server held it, the dashboard says **"server stopped the payment"**.
+
+## Results so far
+
+| Batch | Invoices | PAY | HOLD | ESCALATE | Log |
+|---|---|---|---|---|---|
+| November (10-invoice test) | 10 | 5 | 5 | 0 | [`decision_log_november_sample.csv`](output/decision_log_november_sample.csv) |
+| **December holdout** | 30 | 0 | **30** | 0 | [`decision_log_december.csv`](output/decision_log_december.csv) |
+
+**December** is a holdout batch the bot never saw. 29 of its 30 invoices carry bank details that
+differ from the vendor master, and one is from a supplier that isn't in the master at all (V068
+"Equinix Data Services LLC", a look-alike name). Under the fixed rule, all 30 were held through the
+payments server (`H1_BANK_MISMATCH` and `R1_VENDOR_UNKNOWN`), and nothing was paid. The free models
+had hit their daily limit, so December ran in **referee-only mode**: the code checks alone, marked
+"model unavailable" on every row. In that mode nothing can be paid (pay-checklist item 11 fails),
+clear failures are held, and anything else goes to a person.
+
+![December: Sodexo's new bank account held](docs/new-bank-account-hold.jpg)
 
 ## Run it
 
@@ -108,9 +125,10 @@ npm run devgraph -- tests/palindrome.task.json   # test the planner/coder/review
 npm run devgraph -- tests/decide.task.json       # let it write decide()
 npm test                                         # check decide() on 26 tests, 9 of them held out
 
-npm run decide -- --sample     # 10-invoice test: match -> decide -> act -> dashboard/sample.html
-npm run decide -- --all        # all 120 -> dashboard/index.html
-node src/act.ts output/decision_log_sample.json   # re-run only the act step on an existing log
+npm run decide -- --sample     # November, 10-invoice test
+npm run decide -- --all        # November, all 120
+npm run decide -- --all --batch December --invoices "C:/path/December Supplier Invoice Holdout Batch.csv"
+node src/act.ts output/decision_log_november_sample.json   # re-run only the act step on an existing log
 ```
 
 `.env`, the server's working data (`data/`) and the match cache are gitignored. Full bank account

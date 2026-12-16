@@ -1,5 +1,5 @@
 // Shared data helpers: reading the source files and writing the decision log + dashboard.
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "./openrouter.ts";
 import { renderDashboard } from "./dashboard.ts";
@@ -10,7 +10,7 @@ export type Decision = "PAY" | "HOLD" | "ESCALATE";
 /** One row of the decision log. */
 export type LogEntry = {
   // which invoice
-  invoice_id: string; customer_number: string; supplier: string; amount: number;
+  batch: string; invoice_id: string; customer_number: string; supplier: string; amount: number;
   // the decision
   decision: Decision; rule: string; reason: string;
   // why: the matching node's handoff
@@ -45,22 +45,32 @@ export const readRows = (p: string): Row[] => p.toLowerCase().endsWith(".json")
   ? (JSON.parse(readFileSync(p, "utf8")) as any[]).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v == null ? "" : String(v).trim()])))
   : parseCsv(readFileSync(p, "utf8"));
 
-/** Write the decision log (JSON + CSV), the mismatch list and the dashboard. */
-export function writeOutputs(entries: LogEntry[], mode: "sample" | "all"): void {
+/** Write one batch's decision log (JSON + CSV) and mismatch list, then rebuild the combined dashboard. */
+export function writeOutputs(entries: LogEntry[], mode: "sample" | "all", batch: string): void {
   const out = join(ROOT, "output"); mkdirSync(out, { recursive: true });
-  const name = mode === "all" ? "decision_log" : "decision_log_sample";
-  writeFileSync(join(out, `${name}.json`), JSON.stringify(entries, null, 2));
+  const slug = batch.toLowerCase().replace(/[^a-z0-9]+/g, "_") + (mode === "sample" ? "_sample" : "");
+  writeFileSync(join(out, `decision_log_${slug}.json`), JSON.stringify(entries, null, 2));
   const esc = (v: unknown) => { const t = Array.isArray(v) ? v.join("; ") : String(v ?? ""); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const csv = (rows: Record<string, unknown>[]) => { const cols = Object.keys(rows[0]); return [cols.join(","), ...rows.map((r) => cols.map((c) => esc(r[c])).join(","))].join("\n") + "\n"; };
-  writeFileSync(join(out, `${name}.csv`), csv(entries));
+  writeFileSync(join(out, `decision_log_${slug}.csv`), csv(entries));
   const mism = entries.filter((e) => e.matching_failed_rules || !e.checkers_agree).map((e) => ({
     invoice_id: e.invoice_id, customer_number: e.customer_number, supplier: e.supplier, amount: e.amount.toFixed(2),
     failed_rules: e.matching_failed_rules, reason: e.matching_reason, checkers_agree: e.checkers_agree ? "yes" : "NO - needs review",
     decision: e.decision, warnings: e.warnings.join("; "), model: e.matched_by }));
-  if (mism.length) writeFileSync(join(out, mode === "all" ? "mismatches.csv" : "mismatches_sample.csv"), csv(mism));
+  if (mism.length) writeFileSync(join(out, `mismatches_${slug}.csv`), csv(mism));
+  console.log(`log:    wrote output/decision_log_${slug}.json + .csv and output/mismatches_${slug}.csv`);
+  buildDashboard();
+}
+
+/** One dashboard for every batch logged so far: a batch's full run wins over its 10-invoice test. */
+export function buildDashboard(): void {
+  const out = join(ROOT, "output");
+  const logs = readdirSync(out).filter((f) => /^decision_log_.+\.json$/.test(f));
+  const full = new Set(logs.filter((f) => !f.endsWith("_sample.json")).map((f) => f.replace(/\.json$/, "")));
+  const entries: LogEntry[] = logs.filter((f) => !(f.endsWith("_sample.json") && full.has(f.replace(/_sample\.json$/, ""))))
+    .sort().flatMap((f) => JSON.parse(readFileSync(join(out, f), "utf8")));
   const traces = ["isPalindrome", "decide"].map((n) => join(out, `devgraph_${n}.json`)).filter(existsSync).map((p) => JSON.parse(readFileSync(p, "utf8")));
-  const overrides = entries.filter((e) => e.guard !== "ok").length;
   const dash = join(ROOT, "dashboard"); mkdirSync(dash, { recursive: true });
-  writeFileSync(join(dash, mode === "all" ? "index.html" : "sample.html"), renderDashboard(entries, traces, mode, overrides));
-  console.log(`log:    wrote output/${name}.json + .csv, the mismatch list and dashboard/${mode === "all" ? "index" : "sample"}.html`);
+  writeFileSync(join(dash, "index.html"), renderDashboard(entries, traces));
+  console.log(`log:    dashboard/index.html now shows ${entries.length} invoices from ${new Set(entries.map((e) => e.batch)).size} batch(es)`);
 }
