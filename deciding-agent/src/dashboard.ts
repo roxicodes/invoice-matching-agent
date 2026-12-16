@@ -1,5 +1,5 @@
 // Renders the decision log as one self-contained HTML dashboard (no server, no external files).
-import type { LogEntry } from "./invoiceFlow.ts";
+import type { LogEntry } from "./data.ts";
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const money = (n: number) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -63,6 +63,7 @@ export function renderDashboard(log: LogEntry[], traces: any[], mode: string, ov
   <div class="box">match<small>matching agent: free model + referee</small></div><span class="arrow">→</span>
   <div class="box">decide()<small>written by planner → coder → reviewer</small></div><span class="arrow">→</span>
   <div class="box">review guard<small>fixed rule D1 · never pay a failed check</small></div><span class="arrow">→</span>
+  <div class="box">act<small>payments MCP server: schedule_payment / place_hold</small></div><span class="arrow">→</span>
   <div class="box">decision log<small>this page</small></div>
 </div>
 <p class="small">D1 new bank account → HOLD (fixed) · D2 the matching model and Python referee disagree → ESCALATE to a person · D3 any other failed check → HOLD · D4 all 11 checks pass → PAY. HOLD = the bot stops it by itself because the problem is clear; ESCALATE = the bot can't tell. Urgency notes never change a decision. Bank accounts show the last 4 digits only.</p>
@@ -74,7 +75,7 @@ export function renderDashboard(log: LogEntry[], traces: any[], mode: string, ov
 </div>
 <table id="t"><thead><tr>
   <th data-k="invoice_id">Invoice</th><th data-k="supplier">Supplier</th><th data-k="amount" class="num">Amount</th><th data-k="decision">Decision</th>
-  <th data-k="rule">Rule</th><th>Why</th><th>Bank (invoice / file)</th>
+  <th data-k="rule">Rule</th><th>Why</th><th data-k="tool_outcome">Action taken</th><th>Bank (invoice / file)</th>
 </tr></thead><tbody></tbody></table>
 
 <h2>Planner → coder → reviewer runs</h2>
@@ -97,8 +98,9 @@ function draw(){
     <td>\${esc(r.reason)}\${r.matching_failed_rules ? \`<div class="small">Matching: \${esc(r.matching_failed_rules)}\${r.matching_reason ? " - " + esc(r.matching_reason) : ""}</div>\` : ""}
         \${r.warnings.map(w => \`<div class="warn">⚠ \${esc(w)}</div>\`).join("")}
         \${r.guard !== "ok" ? \`<div class="ovr">\${esc(r.guard)}</div>\` : ""}</td>
+    <td class="small">\${r.tool_called ? \`<b>\${esc(r.tool_called)}</b> → <span class="chip \${r.tool_outcome === "DONE" ? "PAY" : r.tool_outcome === "HELD" ? "HOLD" : "ESCALATE"}">\${esc(r.tool_outcome)}</span><br>\${esc(r.reason_code)}\${r.scheduled_pay_date ? \`<br>pay \${esc(r.scheduled_pay_date)} to \${esc(r.pay_to_bank_account_id)}\` : ""}\${r.decision === "PAY" && r.tool_outcome !== "DONE" ? '<div class="ovr">server stopped the payment</div>' : ""}\` : "-"}</td>
     <td class="small">\${esc(r.bank_on_invoice)}<br>\${esc(r.bank_on_file || "none on file")}</td></tr>\`).join("")
-    || '<tr><td colspan="7" class="muted">No invoices match.</td></tr>';
+    || '<tr><td colspan="8" class="muted">No invoices match.</td></tr>';
 }
 document.querySelectorAll(".bar button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".bar button").forEach(x => x.classList.remove("on")); b.classList.add("on"); filter = b.dataset.f; draw(); });

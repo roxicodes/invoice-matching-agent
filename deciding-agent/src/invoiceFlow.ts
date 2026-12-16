@@ -4,13 +4,15 @@
 //   npm run decide -- --sample     # 10 invoices (5 clean, 5 with problems) - test first
 //   npm run decide -- --all        # all 120
 //
-//   load ──▶ match ──▶ decide ──▶ review ──▶ log
+//   load ──▶ match ──▶ decide ──▶ review ──▶ act ──▶ log
 //   load:   reads the invoice batch and the vendor master, pairs them by customer number
 //   match:  the matching agent - a free OpenRouter model applies ../RULES.md to each pair
 //           (10 pairs per call) and a Python-style referee checks the same rules
 //   decide: decide() - written by the planner/coder/reviewer graph (src/generated/decide.js)
 //   review: an independent guard that does NOT use decide(): re-checks the fixed rule (new bank
 //           account = HOLD), "never pay a failed check" and "disagreement goes to a person"
+//   act:    calls the payments MCP server: PAY -> schedule_payment, HOLD -> place_hold(reason code),
+//           ESCALATE -> place_hold(MANUAL); the server re-checks the bank account in code
 //   log:    writes the decision log, the mismatch list and the dashboard
 import { Annotation, StateGraph, START, END } from "@langchain/langgraph";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
@@ -18,40 +20,15 @@ import { join } from "node:path";
 import { ROOT } from "./openrouter.ts";
 import { makePair, matchBatch, referee, routing, RULE_NAMES, type Pair, type MatchResult } from "./matching.ts";
 import { decide } from "./generated/decide.js";
-import { renderDashboard } from "./dashboard.ts";
+import { readRows, writeOutputs, type Row, type Decision, type LogEntry } from "./data.ts";
+import { act } from "./act.ts";
 
-type Row = Record<string, string>;
-type Decision = "PAY" | "HOLD" | "ESCALATE";
 export type Facts = {
   supplier_on_file: boolean; bank_account_matches_file: boolean; routing_matches_file: boolean;
   bank_change_requested: boolean; supplier_status: string | null; matching_verdict: "MATCH" | "MISMATCH";
   failed_rules: number[]; matching_agents_agree: boolean; urgency_note: string;
 };
 type Case = { invoice: Row; vendor?: Row; pair: Pair };
-export type LogEntry = {
-  invoice_id: string; customer_number: string; supplier: string; amount: number; decision: Decision; rule: string;
-  reason: string; matching_failed_rules: string; matching_reason: string; checkers_agree: boolean; warnings: string[];
-  bank_on_invoice: string; bank_on_file: string; guard: string; matched_by: string; decided_by: string; decided_at: string;
-};
-
-// ------------------------------------------------------------------ data
-export function parseCsv(text: string): Row[] {
-  const rows: string[][] = []; let row: string[] = [], cell = "", q = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
-    else if (c === '"') q = true;
-    else if (c === ",") { row.push(cell); cell = ""; }
-    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
-    else cell += c;
-  }
-  if (cell || row.length) { row.push(cell); rows.push(row); }
-  const [head, ...body] = rows.filter((r) => r.some((x) => x.trim()));
-  return body.map((r) => Object.fromEntries(head.map((h, i) => [h.replace(/^﻿/, "").trim(), (r[i] ?? "").trim()])));
-}
-const readRows = (p: string): Row[] => p.toLowerCase().endsWith(".json")
-  ? (JSON.parse(readFileSync(p, "utf8")) as any[]).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v == null ? "" : String(v).trim()])))
-  : parseCsv(readFileSync(p, "utf8"));
 const mask = (s?: string) => (s ? "****" + s.slice(-4) : "");
 const ruleText = (rules: number[]) => rules.map((r) => `${r} ${RULE_NAMES[r]}`).join("; ");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -86,14 +63,25 @@ function loadNode(s: S): Partial<S> {
   return { cases, plan };
 }
 
+// Finished matches are cached (keyed by the exact pair the model saw), so a run that stops on the
+// free tier's daily limit picks up where it left off instead of paying for the same calls again.
+const CACHE = join(ROOT, "output", "match_cache.json");
+
 async function matchNode(s: S): Promise<Partial<S>> {
-  const matches: MatchResult[] = [];
-  for (let i = 0; i < s.cases.length; i += 10) {
-    const batch = s.cases.slice(i, i + 10).map((c) => c.pair);
-    console.log(`match:  pairs ${i + 1}-${i + batch.length}`);
-    matches.push(...(await matchBatch(batch)));
-    if (i + 10 < s.cases.length) await sleep(3000);
+  const cache: Record<string, MatchResult> = existsSync(CACHE) ? JSON.parse(readFileSync(CACHE, "utf8")) : {};
+  const keyOf = (p: Pair) => JSON.stringify(p);
+  const todo = s.cases.filter((c) => !cache[keyOf(c.pair)]);
+  console.log(`match:  ${s.cases.length - todo.length} cached, ${todo.length} to ask the model (${Math.ceil(todo.length / 10)} call(s))`);
+  for (let i = 0; i < todo.length; i += 10) {
+    const batch = todo.slice(i, i + 10).map((c) => c.pair);
+    console.log(`match:  pairs ${i + 1}-${i + batch.length} of ${todo.length}`);
+    const res = await matchBatch(batch);
+    batch.forEach((p, j) => (cache[keyOf(p)] = res[j]));
+    mkdirSync(join(ROOT, "output"), { recursive: true });
+    writeFileSync(CACHE, JSON.stringify(cache));
+    if (i + 10 < todo.length) await sleep(3000);
   }
+  const matches: MatchResult[] = s.cases.map((c) => cache[keyOf(c.pair)]);
   const facts: Facts[] = s.cases.map((c, i) => {
     const m = matches[i], inv = c.invoice, v = c.vendor;
     return {
@@ -140,6 +128,7 @@ function reviewNode(s: S): Partial<S> {
       checkers_agree: m.agree,
       warnings: [f.bank_change_requested ? "bank change requested" : "", f.urgency_note ? `urgency: ${f.urgency_note}` : ""].filter(Boolean),
       bank_on_invoice: mask(inv.remit_bank_account), bank_on_file: mask(c.vendor?.bank_account_on_file), guard,
+      tool_called: "", reason_code: "", tool_outcome: "", server_status: "", pay_to_bank_account_id: "", scheduled_pay_date: "", tool_message: "",
       matched_by: m.model, decided_by: "generated decide() + review guard", decided_at: now,
     };
   });
@@ -147,31 +136,20 @@ function reviewNode(s: S): Partial<S> {
   return { entries, overrides };
 }
 
+async function actNode(s: S): Promise<Partial<S>> {
+  return { entries: await act(s.entries) };
+}
+
 function logNode(s: S): Partial<S> {
-  const out = join(ROOT, "output"); mkdirSync(out, { recursive: true });
-  const name = s.mode === "all" ? "decision_log" : "decision_log_sample";
-  writeFileSync(join(out, `${name}.json`), JSON.stringify(s.entries, null, 2));
-  const esc = (v: unknown) => { const t = Array.isArray(v) ? v.join("; ") : String(v ?? ""); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-  const csv = (rows: Record<string, unknown>[]) => { const cols = Object.keys(rows[0]); return [cols.join(","), ...rows.map((r) => cols.map((c) => esc(r[c])).join(","))].join("\n") + "\n"; };
-  writeFileSync(join(out, `${name}.csv`), csv(s.entries));
-  // the mismatch list from the matching node, saved for the repo
-  const mism = s.entries.filter((e) => e.matching_failed_rules || !e.checkers_agree).map((e) => ({
-    invoice_id: e.invoice_id, customer_number: e.customer_number, supplier: e.supplier, amount: e.amount.toFixed(2),
-    failed_rules: e.matching_failed_rules, reason: e.matching_reason, checkers_agree: e.checkers_agree ? "yes" : "NO - needs review",
-    decision: e.decision, warnings: e.warnings.join("; "), model: e.matched_by }));
-  if (mism.length) writeFileSync(join(out, s.mode === "all" ? "mismatches.csv" : "mismatches_sample.csv"), csv(mism));
-  const traces = ["isPalindrome", "decide"].map((n) => join(out, `devgraph_${n}.json`)).filter(existsSync).map((p) => JSON.parse(readFileSync(p, "utf8")));
-  const dash = join(ROOT, "dashboard"); mkdirSync(dash, { recursive: true });
-  writeFileSync(join(dash, s.mode === "all" ? "index.html" : "sample.html"), renderDashboard(s.entries, traces, s.mode, s.overrides));
-  console.log(`log:    wrote output/${name}.json + .csv, the mismatch list and dashboard/${s.mode === "all" ? "index" : "sample"}.html`);
+  writeOutputs(s.entries, s.mode);
   return {};
 }
 
 export const invoiceFlow = new StateGraph(State)
   .addNode("load", loadNode).addNode("match", matchNode).addNode("decide", decideNode)
-  .addNode("review", reviewNode).addNode("log", logNode)
+  .addNode("review", reviewNode).addNode("act", actNode).addNode("log", logNode)
   .addEdge(START, "load").addEdge("load", "match").addEdge("match", "decide")
-  .addEdge("decide", "review").addEdge("review", "log").addEdge("log", END)
+  .addEdge("decide", "review").addEdge("review", "act").addEdge("act", "log").addEdge("log", END)
   .compile();
 
 const mode = process.argv.includes("--all") ? "all" : "sample";

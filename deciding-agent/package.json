@@ -7,11 +7,13 @@
   "scripts": {
     "devgraph": "node src/devgraph.ts",
     "decide": "node src/invoiceFlow.ts",
-    "test": "node tests/decide.test.ts"
+    "test": "node tests/decide.test.ts",
+    "act": "node src/act.ts"
   },
   "dependencies": {
     "@langchain/core": "^1.5.5",
     "@langchain/langgraph": "^1.8.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

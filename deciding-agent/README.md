@@ -53,24 +53,51 @@ Two runs are committed:
 `npm test` re-checks the generated `decide()` against those 17 tests **plus 9 held-out tests the
 graph never saw** ([`tests/decide.holdout.json`](tests/decide.holdout.json)). Result: 26/26.
 
-### 2. The invoice flow: decides every invoice ([`src/invoiceFlow.ts`](src/invoiceFlow.ts))
+### 2. The invoice flow: decides and acts on every invoice ([`src/invoiceFlow.ts`](src/invoiceFlow.ts))
 
 ```
-join ──▶ decide ──▶ review ──▶ log
+load ──▶ match ──▶ decide ──▶ review ──▶ act ──▶ log
 ```
 
-- **join:** pairs each invoice with the vendor master and with the **matching agent's** verdict
-  (`../output/mismatches.csv`). An invoice missing from the mismatch list is a match.
+- **load:** reads the invoice batch and the vendor master, and pairs them by customer number.
+- **match:** the **matching agent** as a graph node. A free model applies [`../RULES.md`](../RULES.md) to
+  10 pairs per call, and a Python-style referee checks the same rules. Finished matches are cached,
+  so a run stopped by the free tier's daily limit picks up where it left off.
 - **decide:** runs the generated `decide()`.
 - **review:** an independent guard that **does not use** `decide()`. It re-checks the fixed rule
   (a new bank account must be HOLD), that nothing with a failed check is paid, and that a
-  disagreement goes to a person. Any violation is overridden and flagged on the dashboard.
-- **log:** writes [`output/decision_log.csv`](output/decision_log.csv),
-  [`output/decision_log.json`](output/decision_log.json) and the dashboard.
+  disagreement goes to a person. Any violation is overridden and flagged.
+- **act:** calls the [payments MCP server](https://github.com/roxicodes/payments-mcp-server)
+  under the agent's own login ([`src/act.ts`](src/act.ts)):
+
+  | Decision | Server tool | Effect |
+  |---|---|---|
+  | PAY | `schedule_payment` | Paid **directly, with no human step**. The server re-runs every check in code first. If anything fails, a bank mismatch above all, it **holds instead**, so a model slip can never pay a bad account. |
+  | HOLD | `place_hold` + reason code | For example `H1_BANK_MISMATCH`, `R1_VENDOR_UNKNOWN` or `H5_OVER_PO`, so every hold says why. |
+  | ESCALATE | `place_hold` + `MANUAL` | With the note "checkers disagree - a person decides". |
+
+- **log:** writes [`output/decision_log.csv`](output/decision_log.csv) and `.json`, the mismatch
+  list, and the dashboard.
+
+### What every decision-log row holds
+
+| Group | Fields |
+|---|---|
+| Which invoice | `invoice_id`, `customer_number`, `supplier`, `amount` |
+| The decision | `decision`, `rule`, `reason` |
+| Why (matching handoff) | `matching_failed_rules`, `matching_reason`, `checkers_agree`, `warnings` |
+| Bank evidence | `bank_on_invoice`, `bank_on_file` (last 4 digits only) |
+| Safety check | `guard` |
+| Action taken | `tool_called`, `reason_code`, `tool_outcome` (DONE / HELD / REFUSED), `server_status`, `pay_to_bank_account_id`, `scheduled_pay_date`, `tool_message` |
+| Who and when | `matched_by`, `decided_by`, `decided_at` |
+
+If the bot chose PAY but the server held it, the dashboard says **"server stopped the payment"**.
 
 ## Run it
 
-You need Node 22.18 or later (it runs `.ts` files directly) and a free OpenRouter key.
+You need Node 22.18 or later (it runs `.ts` files directly), a free OpenRouter key, and a local
+copy of the [payments MCP server](https://github.com/roxicodes/payments-mcp-server) with a Python
+that has `mcp>=2.3` installed.
 
 ```bash
 cd deciding-agent
@@ -81,8 +108,14 @@ npm run devgraph -- tests/palindrome.task.json   # test the planner/coder/review
 npm run devgraph -- tests/decide.task.json       # let it write decide()
 npm test                                         # check decide() on 26 tests, 9 of them held out
 
-python ../agent.py --sample 10 && npm run decide -- --sample    # 10-invoice test
-python ../agent.py --all       && npm run decide -- --all       # all 120 -> dashboard/index.html
+npm run decide -- --sample     # 10-invoice test: match -> decide -> act -> dashboard/sample.html
+npm run decide -- --all        # all 120 -> dashboard/index.html
+node src/act.ts output/decision_log_sample.json   # re-run only the act step on an existing log
 ```
 
-`.env` is gitignored, and full bank account numbers never appear in any output (last 4 digits only).
+`.env`, the server's working data (`data/`) and the match cache are gitignored. Full bank account
+numbers never appear in any output (last 4 digits only).
+
+**Free-tier limit:** OpenRouter allows 50 free-model requests a day without credits. Retries
+against busy models count toward that limit, so a full run can stop partway through. Thanks to the
+match cache, the next run continues where it stopped.
